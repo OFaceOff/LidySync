@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         LidySync Loader
-// @version      3.9.0
+// @version      3.10.0
 // @description  LidySync Loader
 // @author       Face Off & FStudio
 // @icon         https://raw.githubusercontent.com/OFaceOff/LidySync/refs/heads/main/docs/assets/img/favicon.ico
@@ -36,7 +36,7 @@
 
     const SCRIPT_URL = "https://raw.githubusercontent.com/OFaceOff/LidySync/main/lidysync.user.js";
     const LOADER_URL = "https://raw.githubusercontent.com/OFaceOff/LidySync/main/lidysync.loader.user.js";
-    const CURRENT_VERSION = "3.9.0";
+    const CURRENT_VERSION = "3.10.0";
 
     function logError(contexto, erroTecnico) {
         const hora = new Date().toLocaleTimeString();

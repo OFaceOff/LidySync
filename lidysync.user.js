@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LidySync
 // @namespace    https://github.com/OFaceOff
-// @version      3.9.0
+// @version      3.10.0
 // @description  Chat em tempo real para assistir filmes sincronizados com amigos.
 // @author       Face Off & FStudio
 // @icon         https://raw.githubusercontent.com/OFaceOff/LidySync/refs/heads/main/docs/assets/img/favicon.ico
@@ -70,6 +70,20 @@
     }
 
     function playNotificationSound() { if (ls.getItem('ls_sound') !== 'false') playAudio(600, 1000, 0.1); }
+
+    // Sons selecionáveis para o /anuncio. Todos sintetizados via WebAudio
+    // (mesmo esquema do resto do app), sem depender de nenhum arquivo externo.
+    const ANNOUNCEMENT_SOUNDS = {
+        padrao: () => playAudio(600, 1000, 0.1),
+        alerta: () => { playAudio(880, 880, 0.12); setTimeout(() => playAudio(880, 880, 0.12), 180); },
+        sino: () => playAudio(1200, 500, 0.7),
+        grave: () => playAudio(220, 110, 0.45),
+        nenhum: () => { },
+    };
+    function playAnnouncementSound(key) {
+        if (ls.getItem('ls_sound') === 'false') return;
+        (ANNOUNCEMENT_SOUNDS[key] || ANNOUNCEMENT_SOUNDS.padrao)();
+    }
     function playSendSound() { if (ls.getItem('ls_sound') !== 'false' && ls.getItem('ls_inchat_sounds') !== 'false') playAudio(300, 600, 0.08); }
     function playReceiveSound() { if (ls.getItem('ls_sound') !== 'false' && ls.getItem('ls_inchat_sounds') !== 'false') playAudio(800, 1200, 0.15); }
 
@@ -641,7 +655,7 @@
                             <button class="ls-btn-danger" id="ls-wipe-data-btn" style="margin-top: 0;">Apagar Conta e Desconectar</button>
                         </div>
                         <button class="ls-btn-primary" id="ls-save-lobby-config-btn" style="margin-top: 0;">Salvar Alterações</button>
-                        <div style="text-align: center; margin-top: 8px; color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Versão Atual - 3.9.0</div>
+                        <div style="text-align: center; margin-top: 8px; color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Versão Atual - 3.10.0</div>
                     </div>
                 </div>
 
@@ -787,17 +801,65 @@
                     <div class="ls-modal-content">
                         <div style="display:flex; justify-content:space-between; align-items:center;">
                             <span style="color: #facc15; font-size: 18px; font-weight: 800;">📢 Criar Anúncio</span>
-                            <button id="ls-close-announce-create" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:16px;">✕</button>
+                            <div style="display:flex; align-items:center; gap:10px;">
+                                <button id="ls-open-scheduled-announce" title="Ver Agendados" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:16px;">🗓️</button>
+                                <button id="ls-close-announce-create" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:16px;">✕</button>
+                            </div>
                         </div>
                         <div><span class="ls-label">Título do Anúncio</span><input type="text" class="ls-input-text" id="ls-announce-c-title" placeholder="Ex: Regras da Sala" maxlength="40" /></div>
                         <div><span class="ls-label">Mensagem</span><textarea class="ls-textarea" id="ls-announce-c-text" placeholder="Digite o aviso para todos..." maxlength="300"></textarea></div>
+                        <div><span class="ls-label">GIF (Opcional)</span><input type="text" class="ls-input-text" id="ls-announce-c-gif" placeholder="Cole o link do GIF" /></div>
+                        <div style="display:flex; gap:10px;">
+                            <div style="flex:1;">
+                                <span class="ls-label">Cor</span>
+                                <input type="color" id="ls-announce-c-color" value="#facc15" style="width:100%; height:38px; padding:2px; background:var(--bg-elevated); border:1px solid var(--border-color); border-radius:8px; cursor:pointer;" />
+                            </div>
+                            <div style="flex:2;">
+                                <span class="ls-label">Som</span>
+                                <select class="ls-select" id="ls-announce-c-sound">
+                                    <option value="padrao">🔔 Padrão</option>
+                                    <option value="alerta">🚨 Alerta (bipe duplo)</option>
+                                    <option value="sino">🔊 Sino</option>
+                                    <option value="grave">📢 Grave</option>
+                                    <option value="nenhum">🔇 Nenhum</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <span class="ls-label">Tempo de Exibição</span>
+                            <select class="ls-select" id="ls-announce-c-duration">
+                                <option value="0">Até fechar manualmente</option>
+                                <option value="5">5 segundos</option>
+                                <option value="10">10 segundos</option>
+                                <option value="15">15 segundos</option>
+                                <option value="30">30 segundos</option>
+                            </select>
+                        </div>
+                        <label class="ls-checkbox-group" style="margin-top:4px;"><input type="checkbox" id="ls-announce-c-schedule-toggle" /><span><b>🗓️ Agendar para mais tarde</b></span></label>
+                        <div id="ls-announce-c-schedule-wrap" style="display:none;">
+                            <span class="ls-label">Data e Hora do Envio</span>
+                            <input type="datetime-local" class="ls-input-text" id="ls-announce-c-schedule-at" />
+                        </div>
                         <button class="ls-btn-primary" id="ls-send-announce-btn" style="background: linear-gradient(135deg, #facc15, #ca8a04); color: #000; margin-top: 10px;">Enviar para Todos</button>
                     </div>
                 </div>
 
+                <div id="ls-scheduled-announcements-overlay" class="ls-modal-overlay" style="top: 54px; height: calc(100% - 54px); z-index: 61;">
+                    <div class="ls-modal-content">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span style="color: #facc15; font-size: 18px; font-weight: 800;">🗓️ Anúncios Agendados</span>
+                            <button id="ls-close-scheduled-announce" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:16px;">✕</button>
+                        </div>
+                        <div id="ls-scheduled-announce-list" style="display:flex; flex-direction:column; gap:8px; margin-top:4px;">
+                            <div style="color:var(--text-muted); font-size:13px; text-align:center; padding:12px;">Nenhum anúncio agendado.</div>
+                        </div>
+                    </div>
+                </div>
+
                 <div id="ls-announcement-display-overlay" class="ls-modal-overlay-card" style="z-index: 500;">
-                    <div class="ls-announcement-card">
+                    <div class="ls-announcement-card" id="ls-announce-v-card">
                         <div class="ls-announcement-title" id="ls-announce-v-title">Título</div>
+                        <img id="ls-announce-v-gif" src="" style="display:none; max-width:100%; border-radius:8px; margin: 0 auto;" />
                         <div class="ls-announcement-body" id="ls-announce-v-text">Mensagem</div>
                         <div class="ls-announcement-sender" id="ls-announce-v-sender">Enviado por: Admin</div>
                         <button class="ls-btn-primary" id="ls-close-announce-btn" style="background: linear-gradient(135deg, #facc15, #ca8a04); color: #000; margin-top: 8px;">Entendi</button>
@@ -1522,6 +1584,7 @@
         // Anúncios globais: independem de sala, chegam pra qualquer um com o
         // app aberto (logado ou ainda na tela de login). Só olha anúncios
         // criados a partir do momento em que esta aba abriu.
+        let announcementAutoHideTimer = null;
         function startGlobalAnnouncementListener() {
             const sessionStartTs = firebase.firestore.Timestamp.now();
             db.collection('announcements').where('createdAt', '>', sessionStartTs).onSnapshot(snapshot => {
@@ -1529,17 +1592,105 @@
                     if (change.type !== 'added') return;
                     const data = change.doc.data();
                     const disp = shadow.getElementById('ls-announcement-display-overlay');
+                    const cardUI = shadow.getElementById('ls-announce-v-card');
                     const tUI = shadow.getElementById('ls-announce-v-title');
                     const mUI = shadow.getElementById('ls-announce-v-text');
                     const sUI = shadow.getElementById('ls-announce-v-sender');
+                    const gUI = shadow.getElementById('ls-announce-v-gif');
                     if (disp && tUI && mUI && sUI) {
+                        const color = data.color || '#facc15';
                         tUI.innerText = data.title;
                         mUI.innerText = data.text;
                         sUI.innerText = `Enviado por: ${data.sender}`;
+                        if (cardUI) { cardUI.style.borderColor = color; cardUI.style.boxShadow = `0 10px 40px ${color}33`; }
+                        tUI.style.color = color;
+                        mUI.style.borderLeftColor = color;
+                        if (gUI) {
+                            if (data.gifUrl) { gUI.src = data.gifUrl; gUI.style.display = 'block'; }
+                            else { gUI.style.display = 'none'; gUI.src = ''; }
+                        }
                         disp.style.display = 'flex';
-                        playNotificationSound();
+                        playAnnouncementSound(data.soundKey || 'padrao');
+
+                        clearTimeout(announcementAutoHideTimer);
+                        if (data.duration && data.duration > 0) {
+                            announcementAutoHideTimer = setTimeout(() => { disp.style.display = 'none'; }, data.duration * 1000);
+                        }
                     }
                 });
+            });
+        }
+
+        // Agendamento: qualquer cliente logado tenta ouvir esta coleção, mas só
+        // quem é staff (MOD/DEV/OWNER) tem permissão de leitura de verdade - pra
+        // quem não é, a própria regra do Firestore barra e o listener fica mudo.
+        // O onSnapshot cuida de manter a tela "Ver Agendados" atualizada; a
+        // checagem de "já chegou a hora?" roda num intervalo à parte, porque
+        // o onSnapshot só reemite quando a coleção MUDA - sem isso, um item
+        // agendado só seria notado quando outra escrita acontecesse por
+        // coincidência, em vez de disparar perto do horário marcado.
+        let scheduledAnnouncementCheckInterval = null;
+        function startScheduledAnnouncementWatcher() {
+            db.collection('scheduledAnnouncements').where('fired', '==', false).onSnapshot(snapshot => {
+                lastScheduledAnnouncementSnapshot = snapshot;
+                checkDueScheduledAnnouncements();
+                renderScheduledAnnouncementsList(snapshot);
+            }, () => { });
+
+            clearInterval(scheduledAnnouncementCheckInterval);
+            scheduledAnnouncementCheckInterval = setInterval(checkDueScheduledAnnouncements, 20000);
+        }
+
+        let lastScheduledAnnouncementSnapshot = null;
+        function checkDueScheduledAnnouncements() {
+            if (!lastScheduledAnnouncementSnapshot) return;
+            const now = Date.now();
+            lastScheduledAnnouncementSnapshot.forEach(docSnap => {
+                const data = docSnap.data();
+                if (!data.scheduleFor || data.scheduleFor.toMillis() > now) return;
+                fireScheduledAnnouncement(docSnap.id);
+            });
+        }
+
+        async function fireScheduledAnnouncement(id) {
+            try {
+                await db.runTransaction(async (tx) => {
+                    const ref = db.collection('scheduledAnnouncements').doc(id);
+                    const snap = await tx.get(ref);
+                    if (!snap.exists || snap.data().fired) return;
+                    const data = snap.data();
+                    tx.update(ref, { fired: true });
+                    const annRef = db.collection('announcements').doc();
+                    tx.set(annRef, {
+                        title: data.title, text: data.text, sender: data.sender, senderUid: data.senderUid,
+                        color: data.color, soundKey: data.soundKey, gifUrl: data.gifUrl, duration: data.duration,
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                });
+            } catch (e) { /* outro cliente venceu a corrida, ou sem permissão - ignora */ }
+        }
+
+        function renderScheduledAnnouncementsList(snapshot) {
+            const list = shadow.getElementById('ls-scheduled-announce-list');
+            if (!list) return;
+            const docs = snapshot.docs.slice().sort((a, b) => (a.data().scheduleFor?.toMillis() || 0) - (b.data().scheduleFor?.toMillis() || 0));
+            if (docs.length === 0) { list.innerHTML = `<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:12px;">Nenhum anúncio agendado.</div>`; return; }
+            list.innerHTML = '';
+            docs.forEach(docSnap => {
+                const data = docSnap.data();
+                const when = data.scheduleFor ? data.scheduleFor.toDate().toLocaleString('pt-BR') : '?';
+                const row = document.createElement('div');
+                row.style.cssText = 'background:var(--bg-elevated); border:1px solid var(--border-color); border-radius:10px; padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px;';
+                row.innerHTML = `<div style="min-width:0;">
+                    <div style="font-weight:700; font-size:13.5px; color:var(--text-primary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${data.title}</div>
+                    <div style="font-size:11.5px; color:var(--text-muted);">🗓️ ${when} · por ${data.sender}</div>
+                </div>
+                <button class="ls-dropdown-item danger" data-id="${docSnap.id}" style="width:auto; padding:6px 10px; font-size:12px;">Cancelar</button>`;
+                row.querySelector('button').addEventListener('click', async () => {
+                    if (!confirm('Cancelar este anúncio agendado?')) return;
+                    try { await db.collection('scheduledAnnouncements').doc(docSnap.id).delete(); } catch (e) { alert('Não foi possível cancelar.'); }
+                });
+                list.appendChild(row);
             });
         }
 
@@ -2227,6 +2378,7 @@
             replyTarget = null;
 
             const annCreate = shadow.getElementById('ls-announcement-create-overlay'); if (annCreate) annCreate.style.display = 'none';
+            const annScheduled = shadow.getElementById('ls-scheduled-announcements-overlay'); if (annScheduled) annScheduled.style.display = 'none';
             const pollCreate = shadow.getElementById('ls-poll-create-overlay'); if (pollCreate) pollCreate.style.display = 'none';
 
             const roomRef = db.collection('rooms').doc(currentRoom); const messagesRef = roomRef.collection('messages');
@@ -2679,6 +2831,24 @@
         safeAddEvt('ls-close-announce-btn', 'click', () => {
             const ov = shadow.getElementById('ls-announcement-display-overlay');
             if (ov) ov.style.display = 'none';
+            clearTimeout(announcementAutoHideTimer);
+        });
+
+        safeAddEvt('ls-announce-c-schedule-toggle', 'click', (e) => {
+            const wrap = shadow.getElementById('ls-announce-c-schedule-wrap');
+            const btn = shadow.getElementById('ls-send-announce-btn');
+            if (wrap) wrap.style.display = e.target.checked ? 'block' : 'none';
+            if (btn) btn.innerText = e.target.checked ? 'Agendar Anúncio' : 'Enviar para Todos';
+        });
+
+        safeAddEvt('ls-open-scheduled-announce', 'click', () => {
+            const ov = shadow.getElementById('ls-scheduled-announcements-overlay');
+            if (ov) ov.style.display = 'flex';
+        });
+
+        safeAddEvt('ls-close-scheduled-announce', 'click', () => {
+            const ov = shadow.getElementById('ls-scheduled-announcements-overlay');
+            if (ov) ov.style.display = 'none';
         });
 
         safeAddEvt('ls-send-announce-btn', 'click', async () => {
@@ -2688,18 +2858,46 @@
 
             const tInp = shadow.getElementById('ls-announce-c-title');
             const mInp = shadow.getElementById('ls-announce-c-text');
+            const gInp = shadow.getElementById('ls-announce-c-gif');
+            const cInp = shadow.getElementById('ls-announce-c-color');
+            const sInp = shadow.getElementById('ls-announce-c-sound');
+            const dInp = shadow.getElementById('ls-announce-c-duration');
+            const schedToggle = shadow.getElementById('ls-announce-c-schedule-toggle');
+            const schedAt = shadow.getElementById('ls-announce-c-schedule-at');
             if (!tInp || !mInp) return;
             const title = tInp.value.trim();
             const text = mInp.value.trim();
+            const gifUrl = gInp ? gInp.value.trim() : '';
+            const color = cInp ? cInp.value : '#facc15';
+            const soundKey = sInp ? sInp.value : 'padrao';
+            const duration = dInp ? parseInt(dInp.value, 10) : 0;
             if (!title || !text) return alert("Preencha o título e a mensagem do anúncio!");
             if (checkFlood()) return;
 
+            const isScheduling = schedToggle && schedToggle.checked;
+            let scheduleForDate = null;
+            if (isScheduling) {
+                if (!schedAt || !schedAt.value) return alert("Escolha a data e hora do agendamento.");
+                scheduleForDate = new Date(schedAt.value);
+                if (isNaN(scheduleForDate.getTime()) || scheduleForDate.getTime() <= Date.now()) return alert("Escolha uma data e hora no futuro.");
+            }
+
             try {
                 const myUid = await ensureAuth();
-                await db.collection('announcements').add({
-                    title: title, text: text, sender: myName, senderUid: myUid, createdAt: firebase.firestore.FieldValue.serverTimestamp()
-                });
-                tInp.value = ''; mInp.value = '';
+                const payload = { title, text, sender: myName, senderUid: myUid, color, soundKey, gifUrl, duration };
+                if (isScheduling) {
+                    await db.collection('scheduledAnnouncements').add({
+                        ...payload, fired: false,
+                        scheduleFor: firebase.firestore.Timestamp.fromDate(scheduleForDate),
+                        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                    });
+                    alert(`Anúncio agendado para ${scheduleForDate.toLocaleString('pt-BR')}.`);
+                } else {
+                    await db.collection('announcements').add({ ...payload, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+                }
+                tInp.value = ''; mInp.value = ''; if (gInp) gInp.value = ''; if (schedAt) schedAt.value = '';
+                if (schedToggle) { schedToggle.checked = false; const wrap = shadow.getElementById('ls-announce-c-schedule-wrap'); if (wrap) wrap.style.display = 'none'; }
+                const sendBtn = shadow.getElementById('ls-send-announce-btn'); if (sendBtn) sendBtn.innerText = 'Enviar para Todos';
                 const ov = shadow.getElementById('ls-announcement-create-overlay');
                 if (ov) ov.style.display = 'none';
             } catch (e) { alert("Erro ao enviar o anúncio."); }
@@ -3079,6 +3277,7 @@
         if (myHideApp && fabElement) fabElement.style.display = 'none';
         checkScreenState();
         startGlobalAnnouncementListener();
+        startScheduledAnnouncementWatcher();
 
         const checkUrlChange = () => {
             if (window.location.href !== lastUrl) {
