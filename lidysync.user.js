@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LidySync
 // @namespace    https://github.com/OFaceOff
-// @version      3.8.0
+// @version      3.9.0
 // @description  Chat em tempo real para assistir filmes sincronizados com amigos.
 // @author       Face Off & FStudio
 // @icon         https://raw.githubusercontent.com/OFaceOff/LidySync/refs/heads/main/docs/assets/img/favicon.ico
@@ -349,7 +349,7 @@
             .ls-dropdown-menu { position: absolute; right: 0; top: calc(100% + 5px); background-color: var(--bg-overlay); border: 1px solid var(--border-color); border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.4); display: none; flex-direction: column; min-width: 200px; z-index: 50; overflow: hidden; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
             .ls-dropdown-menu.show { display: flex; animation: fadeIn 0.15s ease-out; }
             @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
-            .ls-dropdown-item { padding: 12px 16px; color: var(--text-primary); font-size: 13.5px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: 0.2s; background: none; border: none; text-align: left; width: 100%; font-weight: 500; }
+            .ls-dropdown-item { padding: 12px 16px; color: var(--text-primary); font-size: 13.5px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: 0.2s; background: none; border: none; text-align: left; width: 100%; font-weight: 500; white-space: nowrap; }
             .ls-dropdown-item:hover { background-color: rgba(128,128,128,0.1); color: var(--highlight); }
             .ls-dropdown-item.danger:hover { color: #ef4444; background-color: rgba(239, 68, 68, 0.1); }
 
@@ -588,7 +588,7 @@
                     </div>
                     <div><span class="ls-label">Nome de Usuário</span><input type="text" class="ls-input-text" id="ls-setup-name" placeholder="Adicione seu apelido" maxlength="100" /></div>
                     <div>
-                        <span class="ls-label">PIN de Acesso (Mín. 4 dígitos)</span>
+                        <span class="ls-label">PIN de Acesso (Mín. 6 dígitos)</span>
                         <input type="password" class="ls-input-text" id="ls-setup-pin" placeholder="Ex: 194726" maxlength="8" />
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
                             <label class="ls-checkbox-group" style="margin-top: 0; gap: 6px;">
@@ -626,7 +626,7 @@
                             <select class="ls-select" id="ls-app-theme" style="margin-bottom: 12px;">
                                 <option value="">Tema Escuro (Padrão)</option><option value="theme-glass">Tema Glassmorfismo</option><option value="theme-light">Tema Claro</option>
                             </select>
-                            <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-sound" checked><span><b>Mudo (Sem Sons)</b><br><small style="color: var(--text-muted);">Desmarque para mutar todos os sons.</small></span></label>
+                            <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-sound" checked><span><b>Sons Ativados</b><br><small style="color: var(--text-muted);">Desmarque para mutar todos os sons.</small></span></label>
                             <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-inchatsound" checked><span><b>Sons no Chat</b><br><small style="color: var(--text-muted);">Sons rápidos ao enviar e receber.</small></span></label>
                             <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-hidesys"><span><b>Ocultar Entrada/Saída</b><br><small style="color: var(--text-muted);">Não mostra no chat quem entrou ou saiu.</small></span></label>
                         </div>
@@ -641,7 +641,7 @@
                             <button class="ls-btn-danger" id="ls-wipe-data-btn" style="margin-top: 0;">Apagar Conta e Desconectar</button>
                         </div>
                         <button class="ls-btn-primary" id="ls-save-lobby-config-btn" style="margin-top: 0;">Salvar Alterações</button>
-                        <div style="text-align: center; margin-top: 8px; color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Versão Atual - 1.5.1</div>
+                        <div style="text-align: center; margin-top: 8px; color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Versão Atual - 3.9.0</div>
                     </div>
                 </div>
 
@@ -670,7 +670,7 @@
                                 <div style="color: var(--text-primary); font-size: 15px; font-weight: 600; margin-top: 6px; background: rgba(128,128,128,0.05); padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border-color);" id="ls-profile-v-fav">-</div>
                             </div>
                             <div class="ls-profile-grid" style="padding: 20px;">
-                                <div class="ls-profile-stat-box"><span class="ls-profile-stat-label">Chats Activos</span><span class="ls-profile-stat-value" id="ls-profile-v-rooms">-</span></div>
+                                <div class="ls-profile-stat-box"><span class="ls-profile-stat-label">Chats Ativos</span><span class="ls-profile-stat-value" id="ls-profile-v-rooms">-</span></div>
                                 <div class="ls-profile-stat-box"><span class="ls-profile-stat-label">Membro desde</span><span class="ls-profile-stat-value" style="font-size:15px;" id="ls-profile-v-created">-</span></div>
                             </div>
                         </div>
@@ -912,6 +912,8 @@
         let savedRooms = JSON.parse(ls.getItem('ls_saved_rooms') || '[]');
         let lastReadTimes = JSON.parse(ls.getItem('ls_last_read') || '{}');
         let mutedRooms = JSON.parse(ls.getItem('ls_muted_rooms') || '[]');
+        let lastDocumentTitle = '';
+        let lastPingTime = 0;
 
         let myAutoPlay = ls.getItem('ls_autoplay') !== 'false';
         let myHideApp = ls.getItem('ls_hide_app') === 'true';
@@ -1436,7 +1438,7 @@
 
         function formatTime(timestamp) {
             const date = timestamp ? (timestamp.toDate ? timestamp.toDate() : new Date(timestamp)) : new Date();
-            return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            return date.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
         }
 
         function updateLastRead(roomName) {
@@ -1515,6 +1517,30 @@
                     }
                 }
             } catch (e) { }
+        }
+
+        // Anúncios globais: independem de sala, chegam pra qualquer um com o
+        // app aberto (logado ou ainda na tela de login). Só olha anúncios
+        // criados a partir do momento em que esta aba abriu.
+        function startGlobalAnnouncementListener() {
+            const sessionStartTs = firebase.firestore.Timestamp.now();
+            db.collection('announcements').where('createdAt', '>', sessionStartTs).onSnapshot(snapshot => {
+                snapshot.docChanges().forEach(change => {
+                    if (change.type !== 'added') return;
+                    const data = change.doc.data();
+                    const disp = shadow.getElementById('ls-announcement-display-overlay');
+                    const tUI = shadow.getElementById('ls-announce-v-title');
+                    const mUI = shadow.getElementById('ls-announce-v-text');
+                    const sUI = shadow.getElementById('ls-announce-v-sender');
+                    if (disp && tUI && mUI && sUI) {
+                        tUI.innerText = data.title;
+                        mUI.innerText = data.text;
+                        sUI.innerText = `Enviado por: ${data.sender}`;
+                        disp.style.display = 'flex';
+                        playNotificationSound();
+                    }
+                });
+            });
         }
 
         function checkScreenState() {
@@ -1663,7 +1689,7 @@
                     if (data.tags && data.tags.length > 0 && pTags) { pTags.innerHTML = buildTagsHTML(currentRoomData && currentRoomData.createdBy === targetUsername, data); }
                     else if (pTags) { pTags.innerHTML = `<span style="color:var(--text-muted); font-size:12px;">(Você ainda não tem tags.)</span>`; }
 
-                    if (data.createdAt && pCreated) pCreated.innerText = data.createdAt.toDate().toLocaleDateString();
+                    if (data.createdAt && pCreated) pCreated.innerText = data.createdAt.toDate().toLocaleDateString('pt-BR');
                     if (pRooms) pRooms.innerText = (data.hideChats && targetUsername !== myName) ? "Oculto" : (data.roomCount || 0);
 
                     const statusInd = shadow.getElementById('ls-profile-v-status');
@@ -2201,7 +2227,6 @@
             replyTarget = null;
 
             const annCreate = shadow.getElementById('ls-announcement-create-overlay'); if (annCreate) annCreate.style.display = 'none';
-            const annDisp = shadow.getElementById('ls-announcement-display-overlay'); if (annDisp) annDisp.style.display = 'none';
             const pollCreate = shadow.getElementById('ls-poll-create-overlay'); if (pollCreate) pollCreate.style.display = 'none';
 
             const roomRef = db.collection('rooms').doc(currentRoom); const messagesRef = roomRef.collection('messages');
@@ -2353,11 +2378,6 @@
                             container.className = 'ls-message-container system-msg-container';
                             container.innerHTML = `<div class="ls-message system-msg">🎬 ${data.sender} ${data.text} <span class="ls-msg-time" style="display:block; margin-top:2px;">${formatTime(data.timestamp)}</span></div>`;
                         }
-                    } else if (data.type === 'announcement') {
-                        if (data.deleted) return;
-                        lastSender = null; lastMsgType = 'system'; lastTimestamp = msgTimeMs;
-                        container.className = 'ls-message-container system-msg-container';
-                        container.innerHTML = `<div class="ls-message system-msg" style="background:rgba(250, 204, 21, 0.1)!important; color:#facc15; border:1px solid rgba(250, 204, 21, 0.3); padding:8px 14px; text-align:left;">📢 <b style="font-size:13px; text-transform:uppercase;">${escapeHTML(data.title)}</b><br><span style="color:var(--text-primary); font-size:13px; display:block; margin-top:4px; white-space: pre-wrap; line-height: 1.4;">${escapeHTML(data.text)}</span><span class="ls-msg-time" style="display:block; margin-top:6px; text-align:right;">Enviado por ${data.sender} às ${formatTime(data.timestamp)}</span></div>`;
                     } else if (data.type === 'poll') {
                         container.className = `ls-message-container ${isMe ? 'sent' : 'received'}`;
                         if (isSameSender) container.style.marginTop = '-8px';
@@ -2544,20 +2564,6 @@
                                 else if (data.text === 'SYSTEM_PAUSE' && myAutoPlay) document.querySelectorAll('video').forEach(v => v.pause());
                             }
 
-                            if (data.type === 'announcement') {
-                                const disp = shadow.getElementById('ls-announcement-display-overlay');
-                                const tUI = shadow.getElementById('ls-announce-v-title');
-                                const mUI = shadow.getElementById('ls-announce-v-text');
-                                const sUI = shadow.getElementById('ls-announce-v-sender');
-                                if (disp && tUI && mUI && sUI) {
-                                    tUI.innerText = data.title;
-                                    mUI.innerText = data.text;
-                                    sUI.innerText = `Enviado por: ${data.sender}`;
-                                    disp.style.display = 'flex';
-                                    if (!mutedRooms.includes(currentRoom)) playNotificationSound();
-                                }
-                            }
-
                             if (data.type === 'party') {
                                 const partyOverlay = shadow.getElementById('ls-party-overlay');
                                 const ball = shadow.getElementById('ls-disco-ball');
@@ -2586,7 +2592,7 @@
                                 }
                             }
 
-                            if (data.sender !== myName && data.type !== 'party' && data.type !== 'stopparty' && data.type !== 'announcement') {
+                            if (data.sender !== myName && data.type !== 'party' && data.type !== 'stopparty') {
                                 const chatWindow = shadow.getElementById('ls-chat-window');
                                 const badge = shadow.getElementById('ls-unread-badge');
                                 const fab = shadow.getElementById('ls-fab');
@@ -2676,6 +2682,10 @@
         });
 
         safeAddEvt('ls-send-announce-btn', 'click', async () => {
+            const myUserDoc = await db.collection('users').doc(myName).get();
+            const sendTags = myUserDoc.exists ? (myUserDoc.data().tags || []) : [];
+            if (!(sendTags.includes('MOD') || sendTags.includes('DEV') || sendTags.includes('OWNER'))) return alert("Apenas a equipe de moderação pode enviar anúncios.");
+
             const tInp = shadow.getElementById('ls-announce-c-title');
             const mInp = shadow.getElementById('ls-announce-c-text');
             if (!tInp || !mInp) return;
@@ -2685,8 +2695,9 @@
             if (checkFlood()) return;
 
             try {
-                await db.collection('rooms').doc(currentRoom).collection('messages').add({
-                    type: 'announcement', title: title, text: text, sender: myName, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false
+                const myUid = await ensureAuth();
+                await db.collection('announcements').add({
+                    title: title, text: text, sender: myName, senderUid: myUid, createdAt: firebase.firestore.FieldValue.serverTimestamp()
                 });
                 tInp.value = ''; mInp.value = '';
                 const ov = shadow.getElementById('ls-announcement-create-overlay');
@@ -2891,7 +2902,7 @@
                 if (cmd === '/timestamp') {
                     const roomInfo = await db.collection('rooms').doc(currentRoom).get();
                     if (roomInfo.exists) {
-                        const created = roomInfo.data().createdAt ? roomInfo.data().createdAt.toDate().toLocaleString() : 'Desconhecida';
+                        const created = roomInfo.data().createdAt ? roomInfo.data().createdAt.toDate().toLocaleString('pt-BR') : 'Desconhecida';
                         const creator = roomInfo.data().createdBy || 'Desconhecido';
                         const container = document.createElement('div');
                         container.className = 'ls-message-container system-msg-container';
@@ -2948,6 +2959,20 @@
                         const container = document.createElement('div');
                         container.className = 'ls-message-container system-msg-container';
                         container.innerHTML = `<div class="ls-message system-msg" style="color:#ef4444;">⚠️ Apenas o anfitrião ou a equipe de desenvolvimento podem usar este comando.</div>`;
+                        if (mc) mc.appendChild(container);
+                        scrollToBottom();
+                    }
+                    return;
+                }
+
+                if (cmd === '/anuncio') {
+                    if (isOwnerOrDev || isMod) {
+                        const ov = shadow.getElementById('ls-announcement-create-overlay');
+                        if (ov) ov.style.display = 'flex';
+                    } else {
+                        const container = document.createElement('div');
+                        container.className = 'ls-message-container system-msg-container';
+                        container.innerHTML = `<div class="ls-message system-msg" style="color:#ef4444;">⚠️ Apenas a equipe de moderação pode usar este comando.</div>`;
                         if (mc) mc.appendChild(container);
                         scrollToBottom();
                     }
@@ -3053,6 +3078,7 @@
         const fabElement = shadow.getElementById('ls-fab');
         if (myHideApp && fabElement) fabElement.style.display = 'none';
         checkScreenState();
+        startGlobalAnnouncementListener();
 
         const checkUrlChange = () => {
             if (window.location.href !== lastUrl) {
