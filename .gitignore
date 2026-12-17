@@ -1,3 +1,9 @@
-vbkp1.js
-vbkp2.js
 *.rules
+adm-manual.html
+
+.DS_Store
+Thumbs.db
+.vscode/
+
+node_modules/
+package-lock.json
