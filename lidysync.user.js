@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LidySync
 // @namespace    https://github.com/OFaceOff
-// @version      1.5.1
+// @version      3.8.0
 // @description  Chat em tempo real para assistir filmes sincronizados com amigos.
 // @author       Face Off & FStudio
 // @icon         https://raw.githubusercontent.com/OFaceOff/LidySync/refs/heads/main/docs/assets/img/favicon.ico
@@ -209,6 +209,23 @@
 
     if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
     const db = firebase.firestore();
+
+    // Garante que exista uma sessão de autenticação anônima do Firebase antes de qualquer
+    // leitura/escrita que dependa de request.auth.uid nas regras do Firestore.
+    // Cacheia a promise: chamar várias vezes é seguro e barato.
+    let authReadyPromise = null;
+    function ensureAuth() {
+        if (!authReadyPromise) {
+            authReadyPromise = new Promise((resolve) => {
+                if (firebase.auth().currentUser) { resolve(firebase.auth().currentUser.uid); return; }
+                const unsub = firebase.auth().onAuthStateChanged(user => {
+                    if (user) { unsub(); resolve(user.uid); }
+                });
+                firebase.auth().signInAnonymously().catch(() => resolve(null));
+            });
+        }
+        return authReadyPromise;
+    }
 
     function injectUI() {
         if (document.getElementById('lidysync-host')) return;
@@ -572,7 +589,7 @@
                     <div><span class="ls-label">Nome de Usuário</span><input type="text" class="ls-input-text" id="ls-setup-name" placeholder="Adicione seu apelido" maxlength="100" /></div>
                     <div>
                         <span class="ls-label">PIN de Acesso (Mín. 4 dígitos)</span>
-                        <input type="password" class="ls-input-text" id="ls-setup-pin" placeholder="Ex: 1234" maxlength="8" />
+                        <input type="password" class="ls-input-text" id="ls-setup-pin" placeholder="Ex: 194726" maxlength="8" />
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 4px;">
                             <label class="ls-checkbox-group" style="margin-top: 0; gap: 6px;">
                                 <input type="checkbox" id="ls-setup-keep" checked>
@@ -942,7 +959,7 @@
             }
             if (currentRoom && currentRoomKey) {
                 db.collection('rooms').doc(currentRoom).collection('messages').add({
-                    type: 'countdown', text: 'SYSTEM_WENT_AWAY', sender: myName, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey,
+                    type: 'countdown', text: 'SYSTEM_WENT_AWAY', sender: myName, senderUid: firebase.auth().currentUser ? firebase.auth().currentUser.uid : null, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey,
                     timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false
                 }).catch(() => { });
             }
@@ -1041,7 +1058,7 @@
             const pin = inputSetupPin.value.trim();
             if (!name) return alert("Digite um apelido!");
             if (name.length > 100) return alert("O apelido deve ter no máximo 100 caracteres.");
-            if (!pin || pin.length < 4) return alert("Digite um PIN válido (mínimo de 4 dígitos).");
+            if (!pin || pin.length < 6) return alert("Digite um PIN válido (mínimo de 6 dígitos).");
 
             try {
                 const userDoc = await db.collection('users').doc(name).get();
@@ -1101,7 +1118,7 @@
                 const data = userDoc.data();
                 if (data.isBanned) return alert("Você foi banido por: " + (data.banReason || "Violação das regras."));
                 if (data.tags && data.tags.includes('DELETED')) return alert("Esta conta foi excluída e não pode mais ser acessada.");
-                if (data.pin !== pin) return alert("PIN incorreto!");
+                if (data.pin !== await hashPassword(pin)) return alert("PIN incorreto!");
 
                 myName = name; myPin = pin;
                 const pColor = shadow.getElementById('ls-setup-color');
@@ -1430,8 +1447,9 @@
         async function sendSystemAction(actionText) {
             if (!currentRoom || !currentRoomKey) return;
             try {
+                const myUid = await ensureAuth();
                 await db.collection('rooms').doc(currentRoom).collection('messages').add({
-                    type: 'countdown', text: actionText, sender: myName, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey,
+                    type: 'countdown', text: actionText, sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey,
                     timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false
                 });
             } catch (e) { }
@@ -1441,12 +1459,15 @@
             if (!myName) return;
             const userRef = db.collection('users').doc(myName);
             try {
+                const myUid = await ensureAuth();
+                const hashedPin = await hashPassword(myPin);
                 const doc = await userRef.get();
                 if (!doc.exists) {
-                    await userRef.set({ username: myName, color: myColor, textColor: myTextColor, deviceId: myDeviceId, pin: myPin, bio: myBio, fav: myFav, hideChats: myHideChats, roomCount: savedRooms.length, avatar: myAvatar, banner: myBanner, tags: [], isBanned: false, banReason: "", watching: document.title, createdAt: firebase.firestore.FieldValue.serverTimestamp(), lastSeen: firebase.firestore.FieldValue.serverTimestamp() });
+                    await userRef.set({ username: myName, color: myColor, textColor: myTextColor, deviceId: myDeviceId, pin: hashedPin, authUid: myUid, bio: myBio, fav: myFav, hideChats: myHideChats, roomCount: savedRooms.length, avatar: myAvatar, banner: myBanner, tags: [], isBanned: false, banReason: "", watching: document.title, createdAt: firebase.firestore.FieldValue.serverTimestamp(), lastSeen: firebase.firestore.FieldValue.serverTimestamp() });
                 } else {
-                    await userRef.set({ color: myColor, textColor: myTextColor, pin: myPin, bio: myBio, fav: myFav, hideChats: myHideChats, avatar: myAvatar, banner: myBanner, roomCount: savedRooms.length, watching: document.title, lastSeen: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
+                    await userRef.set({ color: myColor, textColor: myTextColor, pin: hashedPin, authUid: myUid, bio: myBio, fav: myFav, hideChats: myHideChats, avatar: myAvatar, banner: myBanner, roomCount: savedRooms.length, watching: document.title, lastSeen: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
                 }
+                if (myUid) { await db.collection('authIndex').doc(myUid).set({ username: myName }, { merge: true }).catch(() => { }); }
 
                 if (userProfileUnsubscribe) userProfileUnsubscribe();
                 userProfileUnsubscribe = userRef.onSnapshot(snap => {
@@ -1517,7 +1538,11 @@
             if (profileOverlay) profileOverlay.style.display = 'none';
             editingRoomAppearance = null;
 
-            if (myName) db.collection('users').doc(myName).set({ color: myColor, deviceId: myDeviceId, pin: myPin, roomCount: savedRooms.length, watching: document.title, lastSeen: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true }).catch(() => { });
+            if (myName && firebase.auth().currentUser) {
+                hashPassword(myPin).then(hashedPin => {
+                    db.collection('users').doc(myName).set({ color: myColor, authUid: firebase.auth().currentUser.uid, pin: hashedPin, roomCount: savedRooms.length, watching: document.title, lastSeen: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true }).catch(() => { });
+                });
+            }
 
             const pathToCheck = (window.location.pathname + window.location.search).toLowerCase();
             const isPlayer = ['/watch', '/video/', '/v/', '?v=', '&v=', '/detail/', '/player/', '/play/', '/live-tv', '/on-demand'].some(p => pathToCheck.includes(p));
@@ -1817,7 +1842,10 @@
                                 e.stopPropagation();
                                 if (confirm(`Tem a certeza que deseja passar o cargo de anfitrião para ${p}? Perderá os controlos da sala.`)) {
                                     try {
-                                        await db.collection('rooms').doc(roomName).update({ createdBy: p });
+                                        const targetDoc = await db.collection('users').doc(p).get();
+                                        const targetUid = targetDoc.exists ? targetDoc.data().authUid : null;
+                                        if (!targetUid) { alert("Esse usuário precisa entrar no app pelo menos uma vez (com a versão atualizada) antes de poder receber o cargo de anfitrião."); return; }
+                                        await db.collection('rooms').doc(roomName).update({ createdBy: p, hostUid: targetUid });
                                         sendSystemAction(`SYSTEM_NEW_HOST:${p}`);
                                         fetchAndRenderMembers(roomName, listEl);
                                     } catch (err) { }
@@ -1895,7 +1923,7 @@
                         else if (btn.dataset.action === 'remove') { savedRooms.splice(btn.dataset.index, 1); ls.setItem('ls_saved_rooms', JSON.stringify(savedRooms)); await syncUserProfile(); renderSavedRooms(); startLobbyListeners(); }
                         else if (btn.dataset.action === 'leave') {
                             if (!confirm("Tem certeza que deseja sair definitivamente desta sala?")) return;
-                            try { await db.collection('rooms').doc(btn.dataset.name).collection('messages').add({ type: 'countdown', text: 'SYSTEM_LEFT_PERMANENTLY', sender: myName, deviceId: myDeviceId, color: myColor, roomKey: btn.dataset.name, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); } catch (e) { }
+                            try { const myUid = await ensureAuth(); await db.collection('rooms').doc(btn.dataset.name).collection('messages').add({ type: 'countdown', text: 'SYSTEM_LEFT_PERMANENTLY', sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, roomKey: btn.dataset.name, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); } catch (e) { }
                             try { await db.collection('rooms').doc(btn.dataset.name).update({ participants: firebase.firestore.FieldValue.arrayRemove(myName) }); } catch (e) { }
                             savedRooms.splice(btn.dataset.index, 1); ls.setItem('ls_saved_rooms', JSON.stringify(savedRooms)); await syncUserProfile(); renderSavedRooms(); startLobbyListeners();
                         }
@@ -2011,8 +2039,9 @@
                 const doc = await docRef.get();
                 if (doc.exists) return alert("Esta sala já existe! Clique em 'Entrar na Sala'.");
                 const hashedPass = await hashPassword(roomPass);
+                const myUid = await ensureAuth();
 
-                await docRef.set({ password: hashedPass, createdBy: myName, deviceId: myDeviceId, createdAt: firebase.firestore.FieldValue.serverTimestamp(), participants: [myName] });
+                await docRef.set({ password: hashedPass, createdBy: myName, hostUid: myUid, deviceId: myDeviceId, createdAt: firebase.firestore.FieldValue.serverTimestamp(), participants: [myName] });
 
                 saveRoomToLocalList(roomName, hashedPass, roomPass);
                 currentRoom = roomName; currentRoomKey = roomName;
@@ -2360,7 +2389,8 @@
                                 activePollDocId = docId;
                                 activePollSender = data.sender;
                             }
-                            const hasVoted = data.voters && data.voters.includes(myName);
+                            const myUid = firebase.auth().currentUser ? firebase.auth().currentUser.uid : null;
+                            const hasVoted = data.voters && data.voters.includes(myUid);
                             const totalVotes = data.voters ? data.voters.length : 0;
 
                             let html = `<div>📊 <b>${escapeHTML(data.title)}</b></div><div class="ls-poll-card">`;
@@ -2368,7 +2398,7 @@
                             data.options.forEach((opt, idx) => {
                                 const votesForOpt = data['vote_' + idx] ? data['vote_' + idx].length : 0;
                                 const percent = totalVotes > 0 ? Math.round((votesForOpt / totalVotes) * 100) : 0;
-                                const votedThis = data['vote_' + idx] && data['vote_' + idx].includes(myName);
+                                const votedThis = data['vote_' + idx] && data['vote_' + idx].includes(myUid);
 
                                 html += `<div class="ls-poll-option ${isExpired || hasVoted ? 'disabled' : ''} ${votedThis ? 'voted' : ''}" data-idx="${idx}" data-docid="${docId}">
                                     <div class="ls-poll-bar" style="width: ${percent}%"></div>
@@ -2388,9 +2418,10 @@
                                         const idx = optEl.getAttribute('data-idx');
                                         const did = optEl.getAttribute('data-docid');
                                         try {
+                                            const voteUid = await ensureAuth();
                                             await messagesRef.doc(did).update({
-                                                ['vote_' + idx]: firebase.firestore.FieldValue.arrayUnion(myName),
-                                                voters: firebase.firestore.FieldValue.arrayUnion(myName)
+                                                ['vote_' + idx]: firebase.firestore.FieldValue.arrayUnion(voteUid),
+                                                voters: firebase.firestore.FieldValue.arrayUnion(voteUid)
                                             });
                                         } catch (e) { }
                                     });
@@ -2695,10 +2726,7 @@
             const expiresAt = Date.now() + (minutes * 60000);
 
             try {
-                // Garantir autenticação anônima antes de gravar, caso as regras exijam
-                if (window.firebase && firebase.auth && !firebase.auth().currentUser) {
-                    await firebase.auth().signInAnonymously().catch(() => { });
-                }
+                const myUid = await ensureAuth();
 
                 await db.collection('rooms').doc(currentRoom).collection('messages').add({
                     type: 'poll',
@@ -2712,6 +2740,7 @@
                     vote_2: [],
                     vote_3: [],
                     sender: myName,
+                    senderUid: myUid,
                     deviceId: myDeviceId,
                     color: myColor,
                     textColor: myTextColor,
@@ -2813,7 +2842,7 @@
             if (checkFlood()) return;
             let finalUrl = gifUrl;
             if (replyTarget) { finalUrl = `${replyTarget.sender}|-REPLY-|${replyTarget.text}|-REPLY-|${gifUrl}`; replyTarget = null; const rb = shadow.getElementById('ls-reply-bar'); if (rb) rb.style.display = 'none'; }
-            try { await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'gif', url: finalUrl, sender: myName, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); playSendSound(); } catch (e) { }
+            try { const myUid = await ensureAuth(); await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'gif', url: finalUrl, sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); playSendSound(); } catch (e) { }
         });
 
         safeAddEvt('btn-action-camera', 'click', async () => {
@@ -2835,7 +2864,7 @@
             if (checkFlood()) return;
             let finalUrl = dataUrl;
             if (replyTarget) { finalUrl = `${replyTarget.sender}|-REPLY-|${replyTarget.text}|-REPLY-|${dataUrl}`; replyTarget = null; const rb = shadow.getElementById('ls-reply-bar'); if (rb) rb.style.display = 'none'; }
-            try { await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'image', url: finalUrl, sender: myName, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); playSendSound(); } catch (e) { }
+            try { const myUid = await ensureAuth(); await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'image', url: finalUrl, sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); playSendSound(); } catch (e) { }
         }
 
         async function sendMessage() {
@@ -2926,12 +2955,12 @@
                 }
 
                 if (cmd === '/party1' && isOwnerOrDev) {
-                    try { await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'party', text: 'iniciou uma festa!', sender: myName, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); } catch (e) { }
+                    try { const myUid = await ensureAuth(); await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'party', text: 'iniciou uma festa!', sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); } catch (e) { }
                     return;
                 }
 
                 if (cmd === '/stopparty1' && isOwnerOrDev) {
-                    try { await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'stopparty', text: 'parou a festa!', sender: myName, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); } catch (e) { }
+                    try { const myUid = await ensureAuth(); await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'stopparty', text: 'parou a festa!', sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); } catch (e) { }
                     return;
                 }
 
@@ -2954,7 +2983,7 @@
                 db.collection('rooms').doc(currentRoom).update({ typing: firebase.firestore.FieldValue.arrayRemove(myName) }).catch(() => { });
             }
 
-            try { await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'text', text: finalText, sender: myName, deviceId: myDeviceId, color: myColor, textColor: myTextColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); playSendSound(); } catch (e) { }
+            try { const myUid = await ensureAuth(); await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'text', text: finalText, sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, textColor: myTextColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); playSendSound(); } catch (e) { }
         }
 
         safeAddEvt('ls-send-btn', 'click', sendMessage);
