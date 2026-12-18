@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         LidySync
 // @namespace    https://github.com/OFaceOff
-// @version      3.10.0
+// @version      3.13.0
 // @description  Chat em tempo real para assistir filmes sincronizados com amigos.
 // @author       Face Off & FStudio
 // @icon         https://raw.githubusercontent.com/OFaceOff/LidySync/refs/heads/main/docs/assets/img/favicon.ico
@@ -36,7 +36,7 @@
             localStorage.removeItem(key);
         },
         clear: function () {
-            const keys = ['ls_device_id', 'ls_username', 'ls_userpin', 'ls_usercolor', 'ls_usertextcolor', 'ls_useravatar', 'ls_userbanner', 'ls_userbio', 'ls_usercountry', 'ls_userfav', 'ls_hidechats', 'ls_current_room', 'ls_room_key', 'ls_saved_rooms', 'ls_last_read', 'ls_muted_rooms', 'ls_theme', 'ls_sound', 'ls_inchat_sounds', 'ls_hide_sys', 'ls_hide_app', 'ls_hide_revive', 'ls_integrated', 'ls_autoplay'];
+            const keys = ['ls_device_id', 'ls_username', 'ls_userpin', 'ls_usercolor', 'ls_usertextcolor', 'ls_useravatar', 'ls_userbanner', 'ls_userbio', 'ls_usercountry', 'ls_userfav', 'ls_hidechats', 'ls_current_room', 'ls_room_key', 'ls_saved_rooms', 'ls_last_read', 'ls_muted_rooms', 'ls_theme', 'ls_sound', 'ls_inchat_sounds', 'ls_hide_sys', 'ls_hide_app', 'ls_hide_revive', 'ls_integrated', 'ls_autoplay', 'ls_browser_notif'];
             if (hasGM) keys.forEach(k => GM_deleteValue(k));
             keys.forEach(k => localStorage.removeItem(k));
         }
@@ -71,8 +71,24 @@
 
     function playNotificationSound() { if (ls.getItem('ls_sound') !== 'false') playAudio(600, 1000, 0.1); }
 
-    // Sons selecionáveis para o /anuncio. Todos sintetizados via WebAudio
-    // (mesmo esquema do resto do app), sem depender de nenhum arquivo externo.
+    function browserNotificationsEnabled() {
+        return ls.getItem('ls_browser_notif') === 'true' && typeof Notification !== 'undefined' && Notification.permission === 'granted';
+    }
+    async function requestBrowserNotificationPermission() {
+        if (typeof Notification === 'undefined') return 'unsupported';
+        const result = await Notification.requestPermission();
+        if (result === 'granted') ls.setItem('ls_browser_notif', 'true');
+        return result;
+    }
+    function showBrowserNotification(title, body) {
+        if (!browserNotificationsEnabled() || !document.hidden) return;
+        try {
+            const n = new Notification(title, { body: body, icon: 'https://raw.githubusercontent.com/OFaceOff/LidySync/refs/heads/main/docs/assets/img/favicon.ico' });
+            setTimeout(() => n.close(), 8000);
+            n.onclick = () => { window.focus(); n.close(); };
+        } catch (e) { }
+    }
+
     const ANNOUNCEMENT_SOUNDS = {
         padrao: () => playAudio(600, 1000, 0.1),
         alerta: () => { playAudio(880, 880, 0.12); setTimeout(() => playAudio(880, 880, 0.12), 180); },
@@ -224,9 +240,6 @@
     if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
     const db = firebase.firestore();
 
-    // Garante que exista uma sessão de autenticação anônima do Firebase antes de qualquer
-    // leitura/escrita que dependa de request.auth.uid nas regras do Firestore.
-    // Cacheia a promise: chamar várias vezes é seguro e barato.
     let authReadyPromise = null;
     function ensureAuth() {
         if (!authReadyPromise) {
@@ -508,6 +521,9 @@
             @keyframes discoBg { 0% { background: rgba(255, 0, 0, 0.4); } 25% { background: rgba(0, 255, 0, 0.4); } 50% { background: rgba(0, 0, 255, 0.4); } 75% { background: rgba(255, 255, 0, 0.4); } 100% { background: rgba(255, 0, 255, 0.4); } }
             .party-dancer { position: absolute; font-size: 50px; animation: dance 0.5s infinite alternate; z-index: 302; }
             @keyframes dance { 0% { transform: translateY(0) scale(1) rotate(-10deg); } 100% { transform: translateY(-20px) scale(1.2) rotate(10deg); } }
+            #ls-confetti-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; z-index: 303; }
+            .confetti-piece { position: absolute; top: -20px; width: 8px; height: 14px; opacity: 0.95; animation: confettiFall linear forwards; }
+            @keyframes confettiFall { 0% { transform: translateY(0) rotate(0deg); } 100% { transform: translateY(115vh) rotate(760deg); } }
             #ls-disco-ball { font-size: 100px; position: absolute; top: -150px; transition: top 1s cubic-bezier(0.175, 0.885, 0.32, 1.275); animation: spin 3s linear infinite; text-shadow: 0 0 30px rgba(255,255,255,0.8); z-index: 301; background: transparent; }
             #ls-disco-ball.drop { top: 20px; }
             .party-lights { position: absolute; top: 70px; width: 200vw; height: 200vw; background: conic-gradient(from 0deg, rgba(255,0,0,0.6) 0deg, transparent 45deg, rgba(0,255,0,0.6) 90deg, transparent 135deg, rgba(0,255,255,0.6) 180deg, transparent 225deg, rgba(255,0,255,0.6) 270deg, transparent 315deg, rgba(255,0,0,0.6) 360deg); animation: spinLights 4s linear infinite; mix-blend-mode: screen; opacity: 0; transition: opacity 1s; border-radius: 50%; left: -50vw; pointer-events: none; z-index: 300;}
@@ -577,6 +593,7 @@
                         <span id="ls-header-text" title="Ver membros da sala">LidySync</span>
                     </span>
                     <div class="ls-header-btns">
+                        <button class="ls-header-btn" id="ls-announce-history-btn" title="Anúncios Anteriores" style="display:none;">📢</button>
                         <button class="ls-header-btn" id="ls-lobby-settings-btn" title="Configurações" style="display:none;">⚙️</button>
                         <div class="ls-dropdown-container" id="ls-chat-menu-container" style="display:none;">
                             <button class="ls-header-btn" id="ls-chat-menu-btn" title="Opções da Sala">⋮</button>
@@ -649,13 +666,14 @@
                             <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-hide"><span><b>Modo Silencioso (Ocultar)</b><br><small style="color: var(--text-muted);">Some ao fechar. Requer F5 para voltar.</small></span></label>
                             <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-revive" checked><span><b>Despertar com Notificação</b><br><small style="color: var(--text-muted);">Reaparece se chegar mensagem.</small></span></label>
                             <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-integrated"><span><b>Modo Teatro (Integrado)</b><br><small style="color: var(--text-muted);">Fixa o chat na direita da tela.</small></span></label>
+                            <label class="ls-checkbox-group"><input type="checkbox" id="ls-app-browsernotif"><span><b>Notificações do Navegador</b><br><small style="color: var(--text-muted);">Avisa quando te mencionarem ou houver um anúncio com a aba em segundo plano. Pede permissão do navegador.</small></span></label>
                         </div>
                         <div class="ls-config-section" style="margin-top:auto;">
                             <button class="ls-btn-secondary" id="ls-logout-btn" style="margin-bottom: 10px; margin-top: 0;">Sair da Conta</button>
                             <button class="ls-btn-danger" id="ls-wipe-data-btn" style="margin-top: 0;">Apagar Conta e Desconectar</button>
                         </div>
                         <button class="ls-btn-primary" id="ls-save-lobby-config-btn" style="margin-top: 0;">Salvar Alterações</button>
-                        <div style="text-align: center; margin-top: 8px; color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Versão Atual - 3.10.0</div>
+                        <div style="text-align: center; margin-top: 8px; color: var(--text-muted); font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px;">Versão Atual - 3.13.0</div>
                     </div>
                 </div>
 
@@ -856,6 +874,18 @@
                     </div>
                 </div>
 
+                <div id="ls-announce-history-overlay" class="ls-modal-overlay" style="top: 54px; height: calc(100% - 54px); z-index: 61;">
+                    <div class="ls-modal-content">
+                        <div style="display:flex; justify-content:space-between; align-items:center;">
+                            <span style="color: #facc15; font-size: 18px; font-weight: 800;">📢 Anúncios Anteriores</span>
+                            <button id="ls-close-announce-history" style="background:none; border:none; color:var(--text-muted); cursor:pointer; font-size:16px;">✕</button>
+                        </div>
+                        <div id="ls-announce-history-list" style="display:flex; flex-direction:column; gap:8px; margin-top:4px; max-height:70vh; overflow-y:auto;">
+                            <div style="color:var(--text-muted); font-size:13px; text-align:center; padding:12px;">Carregando...</div>
+                        </div>
+                    </div>
+                </div>
+
                 <div id="ls-announcement-display-overlay" class="ls-modal-overlay-card" style="z-index: 500;">
                     <div class="ls-announcement-card" id="ls-announce-v-card">
                         <div class="ls-announcement-title" id="ls-announce-v-title">Título</div>
@@ -896,6 +926,7 @@
                     <div class="party-dancer" style="right: 20%; top: 30%;">💃</div>
                     <div class="party-dancer" style="left: 30%; top: 20%;">👯‍♀️</div>
                     <div class="party-dancer" style="right: 10%; bottom: 10%;">👯‍♂️</div>
+                    <div id="ls-confetti-layer"></div>
                 </div>
 
                 <div id="ls-chat-area">
@@ -1228,7 +1259,10 @@
             { cmd: '/givehost', desc: 'Passa o Host para outro membro', req: ['HOST'] },
             { cmd: '/anuncio', desc: 'Aviso global na tela de todos', req: ['MOD', 'DEV', 'OWNER'] },
             { cmd: '/party1', desc: 'Inicia uma festa', req: ['DEV', 'OWNER'] },
-            { cmd: '/stopparty1', desc: 'Para a festa', req: ['DEV', 'OWNER'] }
+            { cmd: '/stopparty1', desc: 'Para a festa', req: ['DEV', 'OWNER'] },
+            { cmd: '/resetpin', desc: 'Redefine o PIN de um usuário', req: ['DEV', 'OWNER'] },
+            { cmd: '/ban', desc: 'Bane um usuário da aplicação', req: ['MOD', 'DEV', 'OWNER'] },
+            { cmd: '/unban', desc: 'Remove o banimento de um usuário', req: ['MOD', 'DEV', 'OWNER'] }
         ];
 
         const input = shadow.getElementById('ls-input');
@@ -1527,7 +1561,7 @@
                 const hashedPin = await hashPassword(myPin);
                 const doc = await userRef.get();
                 if (!doc.exists) {
-                    await userRef.set({ username: myName, color: myColor, textColor: myTextColor, deviceId: myDeviceId, pin: hashedPin, authUid: myUid, bio: myBio, fav: myFav, hideChats: myHideChats, roomCount: savedRooms.length, avatar: myAvatar, banner: myBanner, tags: [], isBanned: false, banReason: "", watching: document.title, createdAt: firebase.firestore.FieldValue.serverTimestamp(), lastSeen: firebase.firestore.FieldValue.serverTimestamp() });
+                    await userRef.set({ username: myName, color: myColor, textColor: myTextColor, deviceId: myDeviceId, pin: hashedPin, authUid: myUid, bio: myBio, fav: myFav, hideChats: myHideChats, roomCount: savedRooms.length, avatar: myAvatar, banner: myBanner, tags: [], isBanned: false, banReason: "", watching: document.title, createdAt: firebase.firestore.FieldValue.serverTimestamp(), lastSeen: firebase.firestore.FieldValue.serverTimestamp(), lastMsgAt: firebase.firestore.Timestamp.fromMillis(0) });
                 } else {
                     await userRef.set({ color: myColor, textColor: myTextColor, pin: hashedPin, authUid: myUid, bio: myBio, fav: myFav, hideChats: myHideChats, avatar: myAvatar, banner: myBanner, roomCount: savedRooms.length, watching: document.title, lastSeen: firebase.firestore.FieldValue.serverTimestamp() }, { merge: true });
                 }
@@ -1581,9 +1615,6 @@
             } catch (e) { }
         }
 
-        // Anúncios globais: independem de sala, chegam pra qualquer um com o
-        // app aberto (logado ou ainda na tela de login). Só olha anúncios
-        // criados a partir do momento em que esta aba abriu.
         let announcementAutoHideTimer = null;
         function startGlobalAnnouncementListener() {
             const sessionStartTs = firebase.firestore.Timestamp.now();
@@ -1611,6 +1642,7 @@
                         }
                         disp.style.display = 'flex';
                         playAnnouncementSound(data.soundKey || 'padrao');
+                        showBrowserNotification(`📢 ${data.title}`, `${data.text} (${data.sender})`);
 
                         clearTimeout(announcementAutoHideTimer);
                         if (data.duration && data.duration > 0) {
@@ -1621,14 +1653,6 @@
             });
         }
 
-        // Agendamento: qualquer cliente logado tenta ouvir esta coleção, mas só
-        // quem é staff (MOD/DEV/OWNER) tem permissão de leitura de verdade - pra
-        // quem não é, a própria regra do Firestore barra e o listener fica mudo.
-        // O onSnapshot cuida de manter a tela "Ver Agendados" atualizada; a
-        // checagem de "já chegou a hora?" roda num intervalo à parte, porque
-        // o onSnapshot só reemite quando a coleção MUDA - sem isso, um item
-        // agendado só seria notado quando outra escrita acontecesse por
-        // coincidência, em vez de disparar perto do horário marcado.
         let scheduledAnnouncementCheckInterval = null;
         function startScheduledAnnouncementWatcher() {
             db.collection('scheduledAnnouncements').where('fired', '==', false).onSnapshot(snapshot => {
@@ -1667,7 +1691,7 @@
                         createdAt: firebase.firestore.FieldValue.serverTimestamp()
                     });
                 });
-            } catch (e) { /* outro cliente venceu a corrida, ou sem permissão - ignora */ }
+            } catch (e) { }
         }
 
         function renderScheduledAnnouncementsList(snapshot) {
@@ -1700,11 +1724,13 @@
             const lobbySettingsOverlay = shadow.getElementById('ls-lobby-settings-overlay');
             const membersOverlay = shadow.getElementById('ls-members-overlay');
             const profileOverlay = shadow.getElementById('ls-profile-overlay');
+            const announceHistoryOverlay = shadow.getElementById('ls-announce-history-overlay');
             const setupArea = shadow.getElementById('ls-setup-area');
             const lobbyArea = shadow.getElementById('ls-lobby-area');
             const chatArea = shadow.getElementById('ls-chat-area');
             const chatMenuContainer = shadow.getElementById('ls-chat-menu-container');
             const lobbySettingsBtn = shadow.getElementById('ls-lobby-settings-btn');
+            const announceHistoryBtn = shadow.getElementById('ls-announce-history-btn');
             const backBtn = shadow.getElementById('ls-back-btn');
             const headerText = shadow.getElementById('ls-header-text');
 
@@ -1713,6 +1739,7 @@
             if (lobbySettingsOverlay) lobbySettingsOverlay.style.display = 'none';
             if (membersOverlay) membersOverlay.style.display = 'none';
             if (profileOverlay) profileOverlay.style.display = 'none';
+            if (announceHistoryOverlay) announceHistoryOverlay.style.display = 'none';
             editingRoomAppearance = null;
 
             if (myName && firebase.auth().currentUser) {
@@ -1745,6 +1772,7 @@
                 if (chatArea) chatArea.style.display = 'none';
                 if (chatMenuContainer) chatMenuContainer.style.display = 'none';
                 if (lobbySettingsBtn) lobbySettingsBtn.style.display = 'none';
+                if (announceHistoryBtn) announceHistoryBtn.style.display = 'none';
                 if (backBtn) backBtn.style.display = 'none';
                 if (headerText) { headerText.innerText = "LidySync"; headerText.classList.remove('clickable'); }
                 stopLobbyListeners();
@@ -1754,6 +1782,7 @@
                 if (chatArea) chatArea.style.display = 'none';
                 if (chatMenuContainer) chatMenuContainer.style.display = 'none';
                 if (lobbySettingsBtn) lobbySettingsBtn.style.display = 'flex';
+                if (announceHistoryBtn) announceHistoryBtn.style.display = 'flex';
                 if (backBtn) backBtn.style.display = 'none';
                 if (headerText) { headerText.innerText = `Lobby (${myName})`; headerText.classList.remove('clickable'); }
                 renderSavedRooms(); startLobbyListeners();
@@ -1764,6 +1793,7 @@
                 if (chatArea) chatArea.style.display = 'flex';
                 if (chatMenuContainer) chatMenuContainer.style.display = 'block';
                 if (lobbySettingsBtn) lobbySettingsBtn.style.display = 'none';
+                if (announceHistoryBtn) announceHistoryBtn.style.display = 'none';
                 if (backBtn) backBtn.style.display = 'flex';
                 if (headerText) { headerText.innerText = `${currentRoom}`; headerText.classList.add('clickable'); }
                 if (myIntegratedMode && isPlayer) toggleIntegratedMode(true);
@@ -1990,7 +2020,13 @@
                 if (rData && rData.participants && rData.participants.length > 0) {
                     listEl.innerHTML = '';
                     const now = Date.now();
-                    const isAdmMode = (rData.createdBy === myName);
+                    let isOwnerOrDevHere = false;
+                    try {
+                        const myDoc = await db.collection('users').doc(myName).get();
+                        const myTagsHere = myDoc.exists ? (myDoc.data().tags || []) : [];
+                        isOwnerOrDevHere = myTagsHere.includes('OWNER') || myTagsHere.includes('DEV');
+                    } catch (e) { }
+                    const isAdmMode = (rData.createdBy === myName) || isOwnerOrDevHere;
                     for (const p of rData.participants) {
                         if (!userCache[p]) { const uDoc = await db.collection('users').doc(p).get(); if (uDoc.exists) userCache[p] = uDoc.data(); }
                         const isAdm = (rData.createdBy === p); const uData = userCache[p] || {}; const isOnline = uData.lastSeen && (now - uData.lastSeen.toMillis() < 300000);
@@ -2478,6 +2514,7 @@
 
                 snapshot.forEach((doc) => {
                     const data = doc.data(); const docId = doc.id; const isMe = data.sender === myName; const isAdm = currentRoomData && currentRoomData.createdBy === data.sender;
+                    const isStaffHere = myTags.includes('OWNER') || myTags.includes('DEV') || myTags.includes('MOD');
                     const msgTimeMs = data.timestamp ? data.timestamp.toMillis() : Date.now();
                     if (!isMe && !data.deleted) { if (msgTimeMs > lastRead) currentUnread++; }
 
@@ -2547,6 +2584,10 @@
                             const delBtn = document.createElement('span'); delBtn.className = 'ls-msg-action'; delBtn.innerText = '🗑️'; delBtn.title = "Apagar";
                             delBtn.onclick = async () => { try { await messagesRef.doc(docId).set({ deleted: true }, { merge: true }); } catch (e) { } };
                             senderRow.appendChild(delBtn);
+                        } else if (!isMe && isStaffHere && !data.deleted) {
+                            const modDelBtn = document.createElement('span'); modDelBtn.className = 'ls-msg-action'; modDelBtn.innerText = '🛡️🗑️'; modDelBtn.title = "Apagar (moderação)";
+                            modDelBtn.onclick = async () => { if (!confirm(`Apagar esta enquete de ${data.sender} como moderação?`)) return; try { await messagesRef.doc(docId).set({ deleted: true }, { merge: true }); } catch (e) { } };
+                            senderRow.appendChild(modDelBtn);
                         }
 
                         const msgBubble = document.createElement('div'); msgBubble.className = 'ls-message';
@@ -2627,6 +2668,10 @@
                             const delBtn = document.createElement('span'); delBtn.className = 'ls-msg-action'; delBtn.innerText = '🗑️'; delBtn.title = "Apagar";
                             delBtn.onclick = async () => { try { await messagesRef.doc(docId).set({ deleted: true }, { merge: true }); } catch (e) { } };
                             senderRow.appendChild(delBtn);
+                        } else if (!isMe && isStaffHere && !data.deleted) {
+                            const modDelBtn = document.createElement('span'); modDelBtn.className = 'ls-msg-action'; modDelBtn.innerText = '🛡️🗑️'; modDelBtn.title = "Apagar (moderação)";
+                            modDelBtn.onclick = async () => { if (!confirm(`Apagar esta mensagem de ${data.sender} como moderação?`)) return; try { await messagesRef.doc(docId).set({ deleted: true }, { merge: true }); } catch (e) { } };
+                            senderRow.appendChild(modDelBtn);
                         }
 
                         const msgBubble = document.createElement('div'); msgBubble.className = 'ls-message';
@@ -2725,11 +2770,27 @@
                                     partyOverlay.classList.add('party-active');
                                     setTimeout(() => ball.classList.add('drop'), 100);
                                     startPartyMusic();
+                                    const confettiLayer = shadow.getElementById('ls-confetti-layer');
+                                    if (confettiLayer) {
+                                        confettiLayer.innerHTML = '';
+                                        const confettiColors = ['#fde047', '#38bdf8', '#f472b6', '#4ade80', '#fb923c', '#a78bfa'];
+                                        for (let i = 0; i < 60; i++) {
+                                            const piece = document.createElement('div');
+                                            piece.className = 'confetti-piece';
+                                            piece.style.left = (Math.random() * 100) + '%';
+                                            piece.style.background = confettiColors[Math.floor(Math.random() * confettiColors.length)];
+                                            piece.style.animationDuration = (2 + Math.random() * 2.5) + 's';
+                                            piece.style.animationDelay = (Math.random() * 2) + 's';
+                                            piece.style.transform = `rotate(${Math.floor(Math.random() * 360)}deg)`;
+                                            confettiLayer.appendChild(piece);
+                                        }
+                                    }
                                     lsPartyTimeout = setTimeout(() => {
                                         partyOverlay.style.display = 'none';
                                         partyOverlay.classList.remove('party-active');
                                         ball.classList.remove('drop');
                                         stopPartyMusic();
+                                        if (confettiLayer) confettiLayer.innerHTML = '';
                                     }, 10000);
                                 }
                             } else if (data.type === 'stopparty') {
@@ -2741,6 +2802,8 @@
                                     partyOverlay.classList.remove('party-active');
                                     ball.classList.remove('drop');
                                     stopPartyMusic();
+                                    const confettiLayer = shadow.getElementById('ls-confetti-layer');
+                                    if (confettiLayer) confettiLayer.innerHTML = '';
                                 }
                             }
 
@@ -2753,6 +2816,13 @@
                                     unreadCount++; if (badge) { badge.style.display = 'flex'; badge.innerText = unreadCount > 5 ? '5+' : unreadCount; }
                                     if (myHideApp && myHideRevive && fab) fab.style.display = 'flex';
                                 } else { if (!mutedRooms.includes(currentRoom)) playReceiveSound(); }
+                            }
+
+                            if (data.sender !== myName && data.type === 'text' && data.text) {
+                                const mentionRegex = new RegExp(`(^|\\s)@${myCleanName}\\b`, 'i');
+                                if (mentionRegex.test(data.text)) {
+                                    showBrowserNotification(`${data.sender} te mencionou em ${currentRoom}`, data.text.replace(/^\[REPLY:.*?\|.*?\]\s*/, ''));
+                                }
                             }
                         }
                     }
@@ -2851,6 +2921,43 @@
             if (ov) ov.style.display = 'none';
         });
 
+        async function renderAnnouncementHistory() {
+            const list = shadow.getElementById('ls-announce-history-list');
+            if (!list) return;
+            list.innerHTML = `<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:12px;">Carregando...</div>`;
+            try {
+                const snap = await db.collection('announcements').orderBy('createdAt', 'desc').limit(20).get();
+                if (snap.empty) { list.innerHTML = `<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:12px;">Nenhum anúncio enviado ainda.</div>`; return; }
+                list.innerHTML = '';
+                snap.forEach(docSnap => {
+                    const data = docSnap.data();
+                    const color = data.color || '#facc15';
+                    const when = data.createdAt ? data.createdAt.toDate().toLocaleString('pt-BR') : '?';
+                    const row = document.createElement('div');
+                    row.style.cssText = `background:var(--bg-elevated); border:1px solid var(--border-color); border-left:3px solid ${color}; border-radius:10px; padding:10px 12px;`;
+                    row.innerHTML = `
+                        <div style="font-weight:700; font-size:13.5px; color:${color};">${escapeHTML(data.title || '')}</div>
+                        <div style="font-size:13px; color:var(--text-primary); margin-top:4px; white-space:pre-wrap; word-break:break-word;">${escapeHTML(data.text || '')}</div>
+                        <div style="font-size:11px; color:var(--text-muted); margin-top:6px;">${escapeHTML(data.sender || '?')} • ${when}</div>
+                    `;
+                    list.appendChild(row);
+                });
+            } catch (e) {
+                list.innerHTML = `<div style="color:var(--text-muted); font-size:13px; text-align:center; padding:12px;">Não foi possível carregar os anúncios anteriores.</div>`;
+            }
+        }
+
+        safeAddEvt('ls-announce-history-btn', 'click', () => {
+            const ov = shadow.getElementById('ls-announce-history-overlay');
+            if (ov) ov.style.display = 'flex';
+            renderAnnouncementHistory();
+        });
+
+        safeAddEvt('ls-close-announce-history', 'click', () => {
+            const ov = shadow.getElementById('ls-announce-history-overlay');
+            if (ov) ov.style.display = 'none';
+        });
+
         safeAddEvt('ls-send-announce-btn', 'click', async () => {
             const myUserDoc = await db.collection('users').doc(myName).get();
             const sendTags = myUserDoc.exists ? (myUserDoc.data().tags || []) : [];
@@ -2939,7 +3046,7 @@
 
                 await db.collection('rooms').doc(currentRoom).collection('messages').add({
                     type: 'poll',
-                    text: '📊 Enquete: ' + title, // Adicionado campo 'text' para satisfazer as regras do Firestore
+                    text: '📊 Enquete: ' + title,
                     title: title,
                     options: options,
                     expiresAt: expiresAt,
@@ -3187,6 +3294,89 @@
                     return;
                 }
 
+                if (cmd === '/resetpin') {
+                    const printSys = (msg, color) => {
+                        const container = document.createElement('div');
+                        container.className = 'ls-message-container system-msg-container';
+                        container.innerHTML = `<div class="ls-message system-msg"${color ? ` style="color:${color};"` : ''}>${msg}</div>`;
+                        if (mc) mc.appendChild(container);
+                        scrollToBottom();
+                    };
+                    if (!isOwnerOrDev) {
+                        printSys('⚠️ Apenas a equipe de desenvolvimento pode usar este comando.', '#ef4444');
+                        return;
+                    }
+                    const targetUser = parts[1];
+                    const newPin = parts.slice(2).join(' ').trim();
+                    if (!targetUser || !newPin) {
+                        printSys('⚠️ Uso correto: /resetpin NomeDoUsuario NovoPIN', '#ef4444');
+                        return;
+                    }
+                    if (newPin.length < 6) {
+                        printSys('⚠️ O novo PIN precisa ter no mínimo 6 caracteres.', '#ef4444');
+                        return;
+                    }
+                    try {
+                        const targetDoc = await db.collection('users').doc(targetUser).get();
+                        if (!targetDoc.exists) {
+                            printSys(`⚠️ Usuário "${targetUser}" não encontrado.`, '#ef4444');
+                            return;
+                        }
+                        const newHash = await hashPassword(newPin);
+                        await db.collection('users').doc(targetUser).update({ pin: newHash });
+                        printSys(`🔑 PIN de <b>${targetUser}</b> redefinido com sucesso. Avise a pessoa do novo PIN por um canal seguro.`);
+                    } catch (e) {
+                        printSys('⚠️ Não foi possível redefinir o PIN (verifique suas permissões ou tente novamente).', '#ef4444');
+                    }
+                    return;
+                }
+
+                if (cmd === '/ban' || cmd === '/unban') {
+                    const printSys = (msg, color) => {
+                        const container = document.createElement('div');
+                        container.className = 'ls-message-container system-msg-container';
+                        container.innerHTML = `<div class="ls-message system-msg"${color ? ` style="color:${color};"` : ''}>${msg}</div>`;
+                        if (mc) mc.appendChild(container);
+                        scrollToBottom();
+                    };
+                    if (!isOwnerOrDev && !isMod) {
+                        printSys('⚠️ Apenas a equipe de moderação pode usar este comando.', '#ef4444');
+                        return;
+                    }
+                    const targetUser = parts[1];
+                    if (!targetUser) {
+                        printSys(cmd === '/ban' ? '⚠️ Uso correto: /ban NomeDoUsuario Motivo' : '⚠️ Uso correto: /unban NomeDoUsuario', '#ef4444');
+                        return;
+                    }
+                    if (targetUser === myName) {
+                        printSys('⚠️ Você não pode usar esse comando em si mesmo.', '#ef4444');
+                        return;
+                    }
+                    try {
+                        const targetDoc = await db.collection('users').doc(targetUser).get();
+                        if (!targetDoc.exists) {
+                            printSys(`⚠️ Usuário "${targetUser}" não encontrado.`, '#ef4444');
+                            return;
+                        }
+                        const targetTags = targetDoc.data().tags || [];
+                        if (isMod && !isOwnerOrDev && (targetTags.includes('OWNER') || targetTags.includes('DEV'))) {
+                            printSys('⚠️ Um MOD não pode banir/desbanir membros da equipe de desenvolvimento.', '#ef4444');
+                            return;
+                        }
+                        if (cmd === '/ban') {
+                            const reason = parts.slice(2).join(' ').trim() || 'Violação das regras.';
+                            await db.collection('users').doc(targetUser).update({ isBanned: true, banReason: reason });
+                            printSys(`🚫 <b>${targetUser}</b> foi banido. Motivo: ${reason}`);
+                        } else {
+                            await db.collection('users').doc(targetUser).update({ isBanned: false, banReason: '' });
+                            printSys(`✅ <b>${targetUser}</b> foi desbanido.`);
+                        }
+                    } catch (e) {
+                        printSys('⚠️ Não foi possível concluir a ação (verifique suas permissões ou tente novamente).', '#ef4444');
+                    }
+                    return;
+                }
+
                 const container = document.createElement('div');
                 container.className = 'ls-message-container system-msg-container';
                 container.innerHTML = `<div class="ls-message system-msg" style="color:#ef4444;">⚠️ Comando não reconhecido ou você não tem permissão.</div>`;
@@ -3206,7 +3396,15 @@
                 db.collection('rooms').doc(currentRoom).update({ typing: firebase.firestore.FieldValue.arrayRemove(myName) }).catch(() => { });
             }
 
-            try { const myUid = await ensureAuth(); await db.collection('rooms').doc(currentRoom).collection('messages').add({ type: 'text', text: finalText, sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, textColor: myTextColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false }); updateLastRead(currentRoom); playSendSound(); } catch (e) { }
+            try {
+                const myUid = await ensureAuth();
+                await db.runTransaction(async (tx) => {
+                    const newMsgRef = db.collection('rooms').doc(currentRoom).collection('messages').doc();
+                    tx.set(newMsgRef, { type: 'text', text: finalText, sender: myName, senderUid: myUid, deviceId: myDeviceId, color: myColor, textColor: myTextColor, roomKey: currentRoomKey, timestamp: firebase.firestore.FieldValue.serverTimestamp(), deleted: false });
+                    tx.update(db.collection('users').doc(myName), { lastMsgAt: firebase.firestore.FieldValue.serverTimestamp() });
+                });
+                updateLastRead(currentRoom); playSendSound();
+            } catch (e) { }
         }
 
         safeAddEvt('ls-send-btn', 'click', sendMessage);
@@ -3222,6 +3420,7 @@
             const hideapp = shadow.getElementById('ls-app-hide'); if (hideapp) hideapp.checked = myHideApp;
             const hiderevive = shadow.getElementById('ls-app-revive'); if (hiderevive) hiderevive.checked = myHideRevive;
             const integrated = shadow.getElementById('ls-app-integrated'); if (integrated) integrated.checked = myIntegratedMode;
+            const browserNotifLoad = shadow.getElementById('ls-app-browsernotif'); if (browserNotifLoad) browserNotifLoad.checked = browserNotificationsEnabled();
         });
 
         safeAddEvt('ls-close-lobby-modal', 'click', () => { const ov = shadow.getElementById('ls-close-lobby-modal'); if (ov) ov.closest('.ls-modal-overlay').style.display = 'none'; });
@@ -3234,6 +3433,7 @@
             const hideapp = shadow.getElementById('ls-app-hide');
             const hiderevive = shadow.getElementById('ls-app-revive');
             const integrated = shadow.getElementById('ls-app-integrated');
+            const browserNotif = shadow.getElementById('ls-app-browsernotif');
 
             if (theme) ls.setItem('ls_theme', theme.value);
             if (snd) ls.setItem('ls_sound', snd.checked);
@@ -3242,6 +3442,16 @@
             if (hideapp) { myHideApp = hideapp.checked; ls.setItem('ls_hide_app', myHideApp); }
             if (hiderevive) { myHideRevive = hiderevive.checked; ls.setItem('ls_hide_revive', myHideRevive); }
             if (integrated) { myIntegratedMode = integrated.checked; ls.setItem('ls_integrated', myIntegratedMode); }
+            if (browserNotif) {
+                if (browserNotif.checked) {
+                    requestBrowserNotificationPermission().then(result => {
+                        if (result === 'denied') { ls.setItem('ls_browser_notif', 'false'); browserNotif.checked = false; alert('Permissão de notificação negada pelo navegador. Ative nas configurações do site, se quiser usar esse recurso.'); }
+                        else if (result === 'unsupported') { ls.setItem('ls_browser_notif', 'false'); browserNotif.checked = false; alert('Seu navegador não suporta notificações.'); }
+                    });
+                } else {
+                    ls.setItem('ls_browser_notif', 'false');
+                }
+            }
 
             const wrap = shadow.getElementById('ls-wrapper');
             if (theme && wrap) wrap.className = theme.value;
