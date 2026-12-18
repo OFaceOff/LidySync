@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         LidySync Loader
-// @version      3.10.0
+// @version      3.13.0
 // @description  LidySync Loader
 // @author       Face Off & FStudio
 // @icon         https://raw.githubusercontent.com/OFaceOff/LidySync/refs/heads/main/docs/assets/img/favicon.ico
@@ -27,7 +27,12 @@
 // @updateURL    https://raw.githubusercontent.com/OFaceOff/LidySync/main/lidysync.loader.user.js
 // @downloadURL  https://raw.githubusercontent.com/OFaceOff/LidySync/main/lidysync.loader.user.js
 
-// @grant        none
+// @grant        GM_setValue
+// @grant        GM_getValue
+// @grant        GM_registerMenuCommand
+// @grant        GM_xmlhttpRequest
+// @connect      localhost
+// @connect      127.0.0.1
 // @run-at       document-start
 // ==/UserScript==
 
@@ -36,7 +41,46 @@
 
     const SCRIPT_URL = "https://raw.githubusercontent.com/OFaceOff/LidySync/main/lidysync.user.js";
     const LOADER_URL = "https://raw.githubusercontent.com/OFaceOff/LidySync/main/lidysync.loader.user.js";
-    const CURRENT_VERSION = "3.10.0";
+    const CURRENT_VERSION = "3.13.0";
+
+    const DEV_MODE_KEY = "lidysync_dev_mode";
+    const DEV_URL_KEY = "lidysync_dev_url";
+    const DEFAULT_DEV_URL = "http://127.0.0.1:8080/lidysync.user.js";
+
+    function gmAvailable() { return typeof GM_getValue === "function" && typeof GM_setValue === "function"; }
+    function isDevMode() { return gmAvailable() && GM_getValue(DEV_MODE_KEY, false) === true; }
+    function getDevUrl() { return gmAvailable() ? GM_getValue(DEV_URL_KEY, DEFAULT_DEV_URL) : DEFAULT_DEV_URL; }
+
+    if (typeof GM_registerMenuCommand === "function") {
+        GM_registerMenuCommand(isDevMode() ? "🧪 Desativar modo de testes (local)" : "🧪 Ativar modo de testes (local)", () => {
+            GM_setValue(DEV_MODE_KEY, !isDevMode());
+            alert(!isDevMode()
+                ? "Modo de testes ativado. Recarregue a página.\n\nServidor atual: " + getDevUrl()
+                : "Modo de testes ainda ativo até recarregar a página.");
+        });
+        GM_registerMenuCommand("⚙️ Definir servidor local de testes", () => {
+            const atual = getDevUrl();
+            const novo = prompt("URL do lidysync.user.js servido localmente (rode um servidor estático na pasta do projeto, ex: python -m http.server 8080):", atual);
+            if (novo) GM_setValue(DEV_URL_KEY, novo.trim());
+        });
+    }
+
+    function fetchLocal(url) {
+        return new Promise((resolve, reject) => {
+            if (typeof GM_xmlhttpRequest !== "function") { reject(new Error("GM_XHR_UNAVAILABLE")); return; }
+            GM_xmlhttpRequest({
+                method: "GET",
+                url: url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(),
+                timeout: 4000,
+                onload: (res) => {
+                    if (res.status >= 200 && res.status < 300 && res.responseText && res.responseText.length > 50) resolve(res.responseText);
+                    else reject(new Error("LOCAL_HTTP_" + res.status));
+                },
+                onerror: () => reject(new Error("LOCAL_SERVER_UNREACHABLE")),
+                ontimeout: () => reject(new Error("LOCAL_SERVER_TIMEOUT"))
+            });
+        });
+    }
 
     function logError(contexto, erroTecnico) {
         const hora = new Date().toLocaleTimeString();
@@ -188,10 +232,15 @@
     }
 
     try {
-        checkSuccessUpdate();
-        checkForLoaderUpdates();
+        const devMode = isDevMode();
+        if (devMode) {
+            console.log("%c[LidySync 🧪] Modo de testes ativo, carregando de " + getDevUrl(), "color:#facc15; font-weight:bold;");
+        } else {
+            checkSuccessUpdate();
+            checkForLoaderUpdates();
+        }
         await loadFirebase();
-        const code = await fetchWithRetry(SCRIPT_URL);
+        const code = devMode ? await fetchLocal(getDevUrl()) : await fetchWithRetry(SCRIPT_URL);
         (new Function(code))();
     } catch (err) {
         logError("Falha Crítica", err);
@@ -199,6 +248,10 @@
             showSpecificError("Erro no Banco de Dados", "Não foi possível carregar o Firebase. Tente recarregar a página.");
         } else if (err.message === "GITHUB_ERROR") {
             showSpecificError("Falha de Conexão", "O servidor do LidySync falhou. Verifique sua internet ou tente mais tarde.");
+        } else if (err.message === "LOCAL_SERVER_UNREACHABLE" || err.message === "LOCAL_SERVER_TIMEOUT") {
+            showSpecificError("Modo de Testes: Servidor Local Fora do Ar", "Não consegui alcançar " + getDevUrl() + ". Rode um servidor estático na pasta do projeto, ou desative o modo de testes no menu do Tampermonkey.");
+        } else if (err.message === "GM_XHR_UNAVAILABLE") {
+            showSpecificError("Modo de Testes Indisponível", "Seu gerenciador de userscripts não suporta GM_xmlhttpRequest. Desative o modo de testes.");
         } else {
             showSpecificError("Erro Fatal no LidySync", "Algo deu errado ao iniciar o script principal.");
         }
