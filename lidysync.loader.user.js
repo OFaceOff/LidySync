@@ -60,7 +60,7 @@
         });
         GM_registerMenuCommand("⚙️ Definir servidor local de testes", () => {
             const atual = getDevUrl();
-            const novo = prompt("URL do lidysync.user.js servido localmente (rode um servidor estático na pasta do projeto, ex: python -m http.server 8080):", atual);
+            const novo = prompt("URL do lidysync.user.js servido localmente:", atual);
             if (novo) GM_setValue(DEV_URL_KEY, novo.trim());
         });
     }
